@@ -8,7 +8,7 @@
 [![CI](https://github.com/feiwenyu07/knowledge-network/actions/workflows/ci.yml/badge.svg)](https://github.com/feiwenyu07/knowledge-network/actions/workflows/ci.yml)
 [![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5-1B4D8F.svg)](https://deepseek.com)
 [![Tests](https://img.shields.io/badge/tests-node%3Atest-2ea44f.svg)](tests)
-[![Status](https://img.shields.io/badge/status-P1%20in%20progress-orange.svg)](#-路线图)
+[![Status](https://img.shields.io/badge/status-P3%20in%20progress-orange.svg)](#-路线图)
 
 右侧栏面板 · 每个节点是一轮问答 · 连线表示谁接在谁后面
 
