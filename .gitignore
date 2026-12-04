@@ -1,17 +1,25 @@
+# 依赖（不提交）
+node_modules/
+
+# 构建产物（由 pnpm build:client 生成）
+client.js
+build/
+dist/
+
+# 本地脚本/工具输出
+.visual-out/
+
+# 内部资料：含本机路径、私有会话内容与进度信息，不入库
+功能清单.md
+docs/visual/
+tools/
+
 # Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 *.egg-info/
-
-# Node
-node_modules/
-
-# 打包/构建产物
-# 注：client.js 也是构建产物，但为了让插件免构建即可安装使用，仍然提交进仓库
-build/
-dist/
 
 # 编辑器与系统
 .vscode/
