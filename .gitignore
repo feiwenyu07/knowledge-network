@@ -5,7 +5,11 @@ __pycache__/
 venv/
 *.egg-info/
 
+# Node
+node_modules/
+
 # 打包/构建产物
+# 注：client.js 也是构建产物，但为了让插件免构建即可安装使用，仍然提交进仓库
 build/
 dist/
 
@@ -21,4 +25,5 @@ desktop.ini
 
 # 本地探针与临时文件
 .dsh-probe.txt
+.tmp/
 *.tmp
