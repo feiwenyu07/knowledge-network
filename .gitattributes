@@ -1,0 +1,11 @@
+# 统一换行符，避免 Windows 上提交出 CRLF 噪声
+* text=auto eol=lf
+
+# 二进制文件不做换行转换，也不做文本 diff
+*.docx binary
+*.doc binary
+*.xlsx binary
+*.pptx binary
+*.png binary
+*.jpg binary
+*.pdf binary
