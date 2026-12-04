@@ -1,0 +1,3 @@
+- insert:
+    - id: knowledge-network
+      name: '@local/knowledge-network'

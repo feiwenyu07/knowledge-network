@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Knowledge network",
+    "description": "Draws this session's questions and answers as a pannable, zoomable network in the right sidebar. Open it from the network icon button in the session header (beside the other session utilities) or the \"Knowledge network\" card on the right sidebar guide, then click a node to read its question and answer. Node text is the bounded preview recorded by the session's turn outline, not the full message."
+  }
+}
