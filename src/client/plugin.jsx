@@ -8,14 +8,14 @@
  * @module plugin
  */
 import { NetworkIcon } from './components/NetworkIcon.jsx'
-import { NetworkPanel } from './components/NetworkPanel.jsx'
+import { createNetworkPanel } from './components/NetworkPanel.jsx'
 import { createOpenNetworkButton } from './components/OpenNetworkButton.jsx'
 import { PACKAGE_ID, TAB_ID, TAB_KIND } from './constants.js'
 import { bindI18n, NS, registerDictionaries } from './i18n/index.js'
 import { bindReact } from './runtime.js'
 
 /** Client services this plugin cannot work without. */
-const INJECT = ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale']
+const INJECT = ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale', 'sessions', 'uiWorkspace', 'conversation']
 
 /**
  * Build the Client plugin object consumed by the DSH module loader.
@@ -54,7 +54,7 @@ export function createClientPlugin({ React }) {
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab',
         key: TAB_ID,
-      }, NetworkPanel))
+      }, createNetworkPanel(ctx)))
 
       ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
         name: 'conversation.session.header.utilities',

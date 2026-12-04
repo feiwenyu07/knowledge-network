@@ -53,7 +53,7 @@ test('the built Client artifact wires the tab, body, and header control', async 
   })
 
   assert.equal(plugin.name, '@local/knowledge-network')
-  assert.deepEqual(plugin.inject, ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale'])
+  assert.deepEqual(plugin.inject, ['slots', 'sidebarRightTabs', 'sidebarRight', 'locale', 'sessions', 'uiWorkspace', 'conversation'])
   plugin.apply(ctx)
 
   assert.equal(effects.length, 3)

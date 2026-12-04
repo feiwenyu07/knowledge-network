@@ -80,16 +80,17 @@ function depthsOf(graph) {
 }
 
 /**
- * Build the cubic path from one node's bottom edge to another's top edge.
- * @param {{ x: number, y: number }} source - positioned parent node.
+ * Build the cubic path from one positioned node's bottom edge to another's
+ * top edge. Positions carry their own width and height, so offsets can reuse
+ * this without recomputing the whole layout.
+ * @param {{ x: number, y: number, width: number, height: number }} source - positioned parent node.
  * @param {{ x: number, y: number }} target - positioned child node.
- * @param {{ nodeWidth: number, nodeHeight: number }} metrics - resolved geometry.
  * @returns {string} SVG path data.
  */
-function edgePath(source, target, metrics) {
-  const x1 = source.x + metrics.nodeWidth / 2
-  const y1 = source.y + metrics.nodeHeight
-  const x2 = target.x + metrics.nodeWidth / 2
+export function edgePathBetween(source, target) {
+  const x1 = source.x + source.width / 2
+  const y1 = source.y + source.height
+  const x2 = target.x + target.width / 2
   const y2 = target.y
   const middle = (y1 + y2) / 2
   return `M ${x1} ${y1} C ${x1} ${middle}, ${x2} ${middle}, ${x2} ${y2}`
@@ -153,9 +154,111 @@ export function layoutGraph(graph, overrides = {}) {
     const source = byId.get(edge.from)
     const target = byId.get(edge.to)
     if (source === undefined || target === undefined) continue
-    edges.push({ ...edge, path: edgePath(source, target, metrics) })
+    edges.push({ ...edge, path: edgePathBetween(source, target) })
   }
 
   const height = metrics.padding * 2 + levelCount * metrics.nodeHeight + (levelCount - 1) * metrics.verticalGap
   return { nodes: positioned, edges, width: contentWidth, height }
+}
+
+/**
+ * Position nodes in a fixed-column grid.
+ *
+ * Used by the session overview and as the alternate turn layout: it keeps
+ * labels readable instead of shrinking a wide multi-root row to fit.
+ *
+ * @param {{ nodes: readonly object[], edges: readonly object[] }} graph - graph to lay out.
+ * @param {Partial<typeof DEFAULT_METRICS>} [overrides] - geometry overrides.
+ * @param {number} [columns] - fixed column count.
+ * @returns {{ nodes: object[], edges: object[], width: number, height: number }} positioned graph.
+ */
+export function layoutGrid(graph, overrides = {}, columns = 2) {
+  const metrics = { ...DEFAULT_METRICS, ...overrides }
+  if (graph.nodes.length === 0) return { nodes: [], edges: [], width: 0, height: 0 }
+  const count = Math.max(1, Math.min(Math.trunc(columns), graph.nodes.length))
+  const rows = Math.ceil(graph.nodes.length / count)
+  const width = metrics.padding * 2 + count * metrics.nodeWidth + (count - 1) * metrics.horizontalGap
+  const height = metrics.padding * 2 + rows * metrics.nodeHeight + (rows - 1) * metrics.verticalGap
+  const nodes = graph.nodes.map((node, index) => ({
+    ...node,
+    x: metrics.padding + (index % count) * (metrics.nodeWidth + metrics.horizontalGap),
+    y: metrics.padding + Math.floor(index / count) * (metrics.nodeHeight + metrics.verticalGap),
+    width: metrics.nodeWidth,
+    height: metrics.nodeHeight,
+    depth: Math.floor(index / count),
+    order: index,
+  }))
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const edges = graph.edges.flatMap((edge) => {
+    const source = byId.get(edge.from)
+    const target = byId.get(edge.to)
+    return source === undefined || target === undefined
+      ? []
+      : [{ ...edge, path: edgePathBetween(source, target) }]
+  })
+  return { nodes, edges, width, height }
+}
+
+/**
+ * Apply user drag offsets to positioned nodes and redraw the affected edges.
+ * Offsets are in graph units (already divided by the viewport scale by the
+ * caller). Empty offsets return the original layout so untouched graphs keep
+ * identity and memoized rows stay still.
+ *
+ * @param {{ nodes: readonly object[], edges: readonly object[], width: number, height: number }} layout - base layout.
+ * @param {Readonly<Record<string, { dx: number, dy: number }>>} offsets - node id to drag offset.
+ * @returns {object} layout with offsets applied.
+ */
+export function applyNodeOffsets(layout, offsets) {
+  const entries = Object.entries(offsets)
+  if (entries.length === 0) return layout
+
+  const nodes = layout.nodes.map((node) => {
+    const offset = offsets[node.id]
+    return offset === undefined ? node : { ...node, x: node.x + offset.dx, y: node.y + offset.dy }
+  })
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const edges = layout.edges.map((edge) => {
+    const source = byId.get(edge.from)
+    const target = byId.get(edge.to)
+    return source === undefined || target === undefined
+      ? edge
+      : { ...edge, path: edgePathBetween(source, target) }
+  })
+  return { ...layout, nodes, edges }
+}
+
+/**
+ * Bounding box of the positioned nodes, including manually dragged ones.
+ *
+ * The automatic layout no longer limits where a node can be dragged, so the
+ * viewport fit, the minimap, and exports derive their extents from the nodes
+ * themselves instead of the layout size. An empty layout keeps its own box;
+ * callers that draw an empty graph guard on `nodes.length` first.
+ *
+ * @param {{ nodes: readonly object[], width: number, height: number }} layout - positioned graph.
+ * @param {number} [padding] - extra graph units on every side.
+ * @returns {{ x: number, y: number, width: number, height: number }} content bounds.
+ */
+export function contentBounds(layout, padding = 0) {
+  if (layout.nodes.length === 0) {
+    return { x: 0, y: 0, width: Math.max(0, layout.width), height: Math.max(0, layout.height) }
+  }
+  const pad = Number.isFinite(padding) ? Math.max(0, padding) : 0
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const node of layout.nodes) {
+    minX = Math.min(minX, node.x)
+    minY = Math.min(minY, node.y)
+    maxX = Math.max(maxX, node.x + node.width)
+    maxY = Math.max(maxY, node.y + node.height)
+  }
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: maxX - minX + pad * 2,
+    height: maxY - minY + pad * 2,
+  }
 }

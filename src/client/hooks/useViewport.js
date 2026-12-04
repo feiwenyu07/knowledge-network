@@ -8,6 +8,7 @@
  *
  * @module hooks/useViewport
  */
+import { contentBounds } from '../domain/layout.js'
 import { getReact } from '../runtime.js'
 
 /** Smallest scale a user can reach through the controls. */
@@ -16,6 +17,8 @@ const MIN_SCALE = 0.001
 const MAX_SCALE = 2.5
 /** Breathing room, in screen pixels, around fitted content. */
 const FIT_MARGIN = 28
+/** localStorage prefix for the last viewport per session. */
+const VIEW_KEY_PREFIX = 'knowledge-network:viewport:v1:'
 
 /**
  * Bound a number to the viewport scale interval.
@@ -24,6 +27,39 @@ const FIT_MARGIN = 28
  */
 function clampScale(value) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value))
+}
+
+/**
+ * Read one session's saved center/scale.
+ * @param {string} sessionId - session identity.
+ * @returns {{ scale: number, centerX: number, centerY: number } | null} saved view.
+ */
+function readSavedView(sessionId) {
+  try {
+    const raw = globalThis.localStorage?.getItem(`${VIEW_KEY_PREFIX}${sessionId}`)
+    if (raw === null || raw === undefined) return null
+    const parsed = JSON.parse(raw)
+    if (parsed === null || typeof parsed !== 'object') return null
+    const { scale, centerX, centerY } = parsed
+    if (!Number.isFinite(scale) || !Number.isFinite(centerX) || !Number.isFinite(centerY)) return null
+    return { scale: clampScale(scale), centerX, centerY }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Persist one session's center/scale.
+ * @param {string} sessionId - session identity.
+ * @param {{ scale: number, centerX: number, centerY: number }} value - viewport facts.
+ * @returns {void}
+ */
+function writeSavedView(sessionId, value) {
+  try {
+    globalThis.localStorage?.setItem(`${VIEW_KEY_PREFIX}${sessionId}`, JSON.stringify(value))
+  } catch {
+    // A missing preference is harmless.
+  }
 }
 
 /**
@@ -60,15 +96,17 @@ function useCanvasSize(element) {
  * @param {object} input - viewport input.
  * @param {{ width: number, height: number, nodes: readonly object[] }} input.layout - positioned graph.
  * @param {string} input.sessionId - session whose graph is shown.
+ * @param {boolean} [input.contentReady] - whether this session's node offsets are loaded.
  * @returns {object} view state, canvas ref, and commands.
  */
-export function useViewport({ layout, sessionId }) {
+export function useViewport({ layout, sessionId, contentReady = true }) {
   const React = getReact()
   const [element, setElement] = React.useState(null)
   const canvasRef = React.useCallback(node => { setElement(node) }, [])
   const size = useCanvasSize(element)
   const [view, setView] = React.useState({ scale: 1, x: 0, y: 0 })
   const fittedSession = React.useRef(null)
+  const customView = React.useRef(false)
 
   /**
    * Zoom around a screen-space point, keeping the graph point under it fixed.
@@ -78,6 +116,7 @@ export function useViewport({ layout, sessionId }) {
    * @returns {void}
    */
   const zoomAt = React.useCallback((factor, pointX, pointY) => {
+    customView.current = true
     setView((previous) => {
       const scale = clampScale(previous.scale * factor)
       const ratio = scale / previous.scale
@@ -96,35 +135,67 @@ export function useViewport({ layout, sessionId }) {
    * @returns {void}
    */
   const panTo = React.useCallback((nextX, nextY) => {
+    customView.current = true
     setView(previous => (previous.x === nextX && previous.y === nextY ? previous : { ...previous, x: nextX, y: nextY }))
   }, [])
 
   /**
-   * Fit the whole graph into the canvas, never enlarging past 100%.
+   * Fit every positioned node into the canvas, never enlarging past 100%.
+   *
+   * The bounds come from the nodes rather than the layout box, so a node the
+   * user dragged far outside the automatic layout is still brought into view.
+   *
    * @returns {void}
    */
   const fit = React.useCallback(() => {
-    if (size.width === 0 || size.height === 0 || layout.width === 0 || layout.height === 0) return
+    if (size.width === 0 || size.height === 0) return
+    const bounds = contentBounds(layout)
+    if (bounds.width <= 0 || bounds.height <= 0) return
     const availableWidth = Math.max(1, size.width - FIT_MARGIN * 2)
     const availableHeight = Math.max(1, size.height - FIT_MARGIN * 2)
-    const scale = clampScale(Math.min(1, availableWidth / layout.width, availableHeight / layout.height))
-    const x = (size.width - layout.width * scale) / 2
-    const y = layout.height * scale <= availableHeight
-      ? (size.height - layout.height * scale) / 2
-      : FIT_MARGIN
+    const scale = clampScale(Math.min(1, availableWidth / bounds.width, availableHeight / bounds.height))
+    const x = (size.width - bounds.width * scale) / 2 - bounds.x * scale
+    const y = (size.height - bounds.height * scale) / 2 - bounds.y * scale
+    customView.current = false
     setView({ scale, x, y })
-  }, [layout.width, layout.height, size.width, size.height])
+  }, [layout, size.width, size.height])
 
-  // Refit once when a new session's graph becomes available, or when the first
-  // turns arrive after an empty start. Later turns extend the view without
-  // yanking the user's current position. This is a layout effect so the first
-  // paint already shows fitted content instead of a top-left flash.
+  // Restore once when a new session's graph and its node offsets are available,
+  // or fit when the session has no saved view. Waiting for `contentReady` keeps
+  // the fit from framing a graph before the session's dragged nodes load.
+  // Later turns extend the view without yanking the user's position. Layout
+  // effect: first paint is already correct.
   React.useLayoutEffect(() => {
-    if (layout.nodes.length === 0 || size.width === 0) return
+    if (!contentReady) return
+    if (layout.nodes.length === 0 || size.width === 0 || size.height === 0) return
     if (fittedSession.current === sessionId) return
     fittedSession.current = sessionId
-    fit()
-  }, [fit, layout.nodes.length, sessionId, size.width])
+    const saved = readSavedView(sessionId)
+    if (saved === null) {
+      fit()
+      return
+    }
+    setView({
+      scale: saved.scale,
+      x: size.width / 2 - saved.centerX * saved.scale,
+      y: size.height / 2 - saved.centerY * saved.scale,
+    })
+    customView.current = true
+  }, [contentReady, fit, layout.nodes.length, sessionId, size.height, size.width])
+
+  // Remember the graph point at the canvas centre; a later panel width change
+  // still restores around the same place instead of an absolute translation.
+  React.useEffect(() => {
+    if (size.width === 0 || size.height === 0 || layout.nodes.length === 0) return undefined
+    const timer = setTimeout(() => {
+      writeSavedView(sessionId, {
+        scale: view.scale,
+        centerX: (size.width / 2 - view.x) / view.scale,
+        centerY: (size.height / 2 - view.y) / view.scale,
+      })
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [layout.nodes.length, sessionId, size.height, size.width, view])
 
   /**
    * Zoom a fixed step around the canvas centre.
@@ -153,6 +224,7 @@ export function useViewport({ layout, sessionId }) {
     view,
     size,
     canvasRef,
+    customView,
     fit,
     zoomByStep,
     zoomAt,

@@ -1,6 +1,6 @@
 {
   "name": "@local/knowledge-network",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Map a DSH session's questions and answers as an interactive network in the right sidebar.",
   "type": "module",

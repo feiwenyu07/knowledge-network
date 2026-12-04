@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createGraph } from '../src/client/domain/graph.js'
-import { DEFAULT_METRICS, layoutGraph } from '../src/client/domain/layout.js'
+import { applyNodeOffsets, contentBounds, DEFAULT_METRICS, layoutGraph, layoutGrid } from '../src/client/domain/layout.js'
 
 const turns = [
   { turn: 1, seq: 10, prompt: 'One', response: 'A' },
@@ -82,3 +82,63 @@ test('honours spacing overrides', () => {
   assert.equal(layout.height, 48 + 3 * DEFAULT_METRICS.nodeHeight + 2 * 10)
   assert.equal(layoutGraph(createGraph({ id: 'empty', sessionId: 's1', turns: [] })).width, 0)
 })
+
+test('applies manual node offsets and redraws connected edges', () => {
+  const graph = createGraph({ id: 'g', sessionId: 's1', turns })
+  const base = layoutGraph(graph)
+  const before = base.edges[0].path
+  const moved = applyNodeOffsets(base, { 'turn:2': { dx: 30, dy: -12 } })
+
+  const node = moved.nodes.find(item => item.id === 'turn:2')
+  assert.equal(node.x, base.nodes[1].x + 30)
+  assert.equal(node.y, base.nodes[1].y - 12)
+  assert.notEqual(moved.edges[0].path, before)
+  assert.equal(moved.nodes[0], base.nodes[0])
+  assert.equal(applyNodeOffsets(base, {}), base)
+})
+
+test('bounds follow nodes dragged outside the automatic layout box', () => {
+  const graph = createGraph({ id: 'g', sessionId: 's1', turns })
+  const base = layoutGraph(graph)
+  const moved = applyNodeOffsets(base, {
+    'turn:1': { dx: -320, dy: -40 },
+    'turn:3': { dx: 480, dy: 120 },
+  })
+  const first = moved.nodes.find(node => node.id === 'turn:1')
+  const last = moved.nodes.find(node => node.id === 'turn:3')
+  const bounds = contentBounds(moved)
+
+  assert.equal(bounds.x, first.x)
+  assert.equal(bounds.y, first.y)
+  assert.equal(bounds.x + bounds.width, last.x + last.width)
+  assert.equal(bounds.y + bounds.height, last.y + last.height)
+  assert.ok(bounds.width > base.width)
+  assert.ok(bounds.height > base.height)
+
+  // Without offsets the bounds are exactly the node extents of the layout.
+  const own = contentBounds(base)
+  assert.equal(own.x, Math.min(...base.nodes.map(node => node.x)))
+  assert.equal(own.y, Math.min(...base.nodes.map(node => node.y)))
+  assert.equal(own.width, base.width - DEFAULT_METRICS.padding * 2)
+  assert.equal(own.height, base.height - DEFAULT_METRICS.padding * 2)
+
+  const padded = contentBounds(moved, 10)
+  assert.equal(padded.x, bounds.x - 10)
+  assert.equal(padded.y, bounds.y - 10)
+  assert.equal(padded.width, bounds.width + 20)
+  assert.equal(padded.height, bounds.height + 20)
+  assert.deepEqual(
+    contentBounds({ nodes: [], edges: [], width: 0, height: 0 }),
+    { x: 0, y: 0, width: 0, height: 0 },
+  )
+})
+
+test('lays out a grid with a fixed column count', () => {
+  const graph = createGraph({ id: 'g', sessionId: 's1', turns })
+  const layout = layoutGrid(graph, {}, 2)
+  assert.equal(layout.nodes.length, 3)
+  assert.equal(layout.nodes[1].x, layout.nodes[0].x + DEFAULT_METRICS.nodeWidth + DEFAULT_METRICS.horizontalGap)
+  assert.equal(layout.nodes[2].y, layout.nodes[0].y + DEFAULT_METRICS.nodeHeight + DEFAULT_METRICS.verticalGap)
+  assert.equal(layout.edges.length, 2)
+})
+

@@ -53,3 +53,18 @@ export function useT() {
   )
   return React.useMemo(() => ctx.locale.bind(NS), [ctx])
 }
+
+/**
+ * Subscribe to the locale revision so memoized rows can invalidate their copy.
+ * @returns {number} monotonic locale snapshot revision.
+ */
+export function useLocaleRevision() {
+  const React = getReact()
+  if (context === null) throw new Error('knowledge-network: locale is not bound')
+  const ctx = context
+  return React.useSyncExternalStore(
+    React.useCallback(listener => ctx.locale.subscribe(listener), [ctx]),
+    React.useCallback(() => ctx.locale.getSnapshot().revision, [ctx]),
+    React.useCallback(() => ctx.locale.getSnapshot().revision, [ctx]),
+  )
+}
